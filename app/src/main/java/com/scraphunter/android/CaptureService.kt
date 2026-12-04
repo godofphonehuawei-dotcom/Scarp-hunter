@@ -1,4 +1,5 @@
 package com.scraphunter.android
+
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -13,32 +14,111 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import java.util.concurrent.atomic.AtomicLong
 
 class CaptureService : Service() {
+    companion object {
+        const val ACTION_SCAN_STATUS = "com.scraphunter.android.SCAN_STATUS"
+        const val ACTION_SCAN_ERROR = "com.scraphunter.android.SCAN_ERROR"
+    }
+
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
     private var display: VirtualDisplay? = null
+    private var worker: HandlerThread? = null
+    private var workerHandler: Handler? = null
+    private val frameCount = AtomicLong(0)
+    private var lastBroadcast = 0L
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            broadcastError("ระบบจับภาพถูกหยุด")
+            stopSelf()
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createNotification()
-        val result = intent?.getIntExtra("resultCode", Activity.RESULT_CANCELED) ?: return START_NOT_STICKY
-        @Suppress("DEPRECATION")
-        val data = intent.getParcelableExtra<Intent>("captureData") ?: return START_NOT_STICKY
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projection = manager.getMediaProjection(result, data)
-        reader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 2)
-        display = projection?.createVirtualDisplay(
-            "ScrapHunterCapture", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null
-        )
+        try {
+            val result = intent?.getIntExtra("resultCode", Activity.RESULT_CANCELED)
+                ?: throw IllegalArgumentException("ไม่มีผลการอนุญาต")
+            @Suppress("DEPRECATION")
+            val data = intent.getParcelableExtra<Intent>("captureData")
+                ?: throw IllegalArgumentException("ไม่มีข้อมูลการอนุญาต")
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+            val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            projection = manager.getMediaProjection(result, data)
+                ?: throw IllegalStateException("สร้าง MediaProjection ไม่สำเร็จ")
+            projection?.registerCallback(projectionCallback, Handler(mainLooper))
+            worker = HandlerThread("ScrapHunterFrameReader").also { it.start() }
+            workerHandler = Handler(worker!!.looper)
+            reader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 3)
+            reader?.setOnImageAvailableListener({ source ->
+                val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
+                var brightness = 0
+                try {
+                    val plane = image.planes[0]
+                    val buffer = plane.buffer
+                    val pixelStride = plane.pixelStride
+                    val rowStride = plane.rowStride
+                    var total = 0L
+                    var samples = 0
+                    val stepX = maxOf(1, image.width / 40)
+                    val stepY = maxOf(1, image.height / 40)
+                    var y = 0
+                    while (y < image.height) {
+                        var x = 0
+                        while (x < image.width) {
+                            val offset = y * rowStride + x * pixelStride
+                            if (offset + 2 < buffer.limit()) {
+                                val red = buffer.get(offset).toInt() and 0xff
+                                val green = buffer.get(offset + 1).toInt() and 0xff
+                                val blue = buffer.get(offset + 2).toInt() and 0xff
+                                total += (red + green + blue) / 3
+                                samples++
+                            }
+                            x += stepX
+                        }
+                        y += stepY
+                    }
+                    if (samples > 0) brightness = (total / samples).toInt()
+                    val frames = frameCount.incrementAndGet()
+                    if (frames - lastBroadcast >= 15) {
+                        lastBroadcast = frames
+                        sendBroadcast(Intent(ACTION_SCAN_STATUS).setPackage(packageName)
+                            .putExtra("frames", frames).putExtra("brightness", brightness))
+                    }
+                } catch (e: Exception) {
+                    broadcastError("อ่านภาพไม่สำเร็จ: " + (e.message ?: "unknown"))
+                } finally {
+                    image.close()
+                }
+            }, workerHandler)
+            display = projection?.createVirtualDisplay(
+                "ScrapHunterCapture", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, workerHandler
+            ) ?: throw IllegalStateException("สร้างจอเสมือนไม่สำเร็จ")
+            sendBroadcast(Intent(ACTION_SCAN_STATUS).setPackage(packageName)
+                .putExtra("frames", 0L).putExtra("brightness", 0))
+        } catch (e: Exception) {
+            broadcastError(e.message ?: "เกิดข้อผิดพลาด")
+            stopSelf()
+        }
         return START_NOT_STICKY
     }
+
+    private fun broadcastError(reason: String) {
+        sendBroadcast(Intent(ACTION_SCAN_ERROR).setPackage(packageName).putExtra("reason", reason))
+    }
+
     private fun createNotification() {
         val channelId = "scrap_hunter_capture"
         if (Build.VERSION.SDK_INT >= 26) {
@@ -48,7 +128,7 @@ class CaptureService : Service() {
         }
         val notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, channelId).setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle("SCRAP HUNTER").setContentText("Screen capture is active").build()
+                .setContentTitle("SCRAP HUNTER").setContentText("กำลังรับภาพหน้าจอ").build()
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this).setSmallIcon(android.R.drawable.ic_media_play)
@@ -58,7 +138,13 @@ class CaptureService : Service() {
             startForeground(8, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else startForeground(8, notification)
     }
+
     override fun onDestroy() {
-        display?.release(); reader?.close(); projection?.stop(); super.onDestroy()
+        display?.release()
+        reader?.close()
+        projection?.unregisterCallback(projectionCallback)
+        projection?.stop()
+        worker?.quitSafely()
+        super.onDestroy()
     }
 }
