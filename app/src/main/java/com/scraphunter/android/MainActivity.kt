@@ -109,6 +109,7 @@ class MainActivity : Activity() {
         root.addView(title)
         root.addView(status)
         root.addView(start)
+        root.addView(hudButton)
         root.addView(stop)
         root.addView(check)
         root.addView(note)
