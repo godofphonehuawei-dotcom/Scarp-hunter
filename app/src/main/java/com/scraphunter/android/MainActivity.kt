@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.IntentFilter
 import android.os.Build
 import android.media.projection.MediaProjectionManager
-import android.os.Bundle
+import android.os.Bundle\nimport android.provider.Settings\nimport android.net.Uri
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -20,7 +20,7 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
-    private val captureRequest = 71
+    private val captureRequest = 71\n    private val overlayRequest = 72
     private lateinit var status: TextView
     private var receiverRegistered = false
     private val scanReceiver = object : BroadcastReceiver() {
@@ -88,7 +88,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val stop = Button(this).apply {
+        val hudButton = Button(this).apply {\n            text = "ENABLE FLOATING HUD"\n            setOnClickListener {\n                if (Settings.canDrawOverlays(this@MainActivity)) {\n                    startService(Intent(this@MainActivity, HudOverlayService::class.java))\n                    status.text = "เปิด HUD ลอยแล้ว"\n                } else {\n                    status.text = "อนุญาตให้แสดงทับแอปอื่นเพื่อใช้ HUD"\n                    startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), overlayRequest)\n                }\n            }\n        }\n        val stop = Button(this).apply {
             text = "STOP"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, CaptureService::class.java))
@@ -176,7 +176,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == captureRequest && resultCode == RESULT_OK && data != null) {
+        if (requestCode == overlayRequest) {\n            if (Settings.canDrawOverlays(this)) {\n                startService(Intent(this, HudOverlayService::class.java))\n                status.text = "เปิด HUD ลอยแล้ว"\n            }\n            return\n        }\n        if (requestCode == captureRequest && resultCode == RESULT_OK && data != null) {
             try {
                 val service = Intent(this, CaptureService::class.java)
                     .putExtra("resultCode", resultCode).putExtra("captureData", data)
