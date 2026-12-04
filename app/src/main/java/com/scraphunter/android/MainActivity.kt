@@ -21,6 +21,19 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val crashFile = java.io.File(filesDir, "last_crash.txt")
+        if (crashFile.exists()) {
+            val report = crashFile.readText()
+            val reportView = TextView(this).apply {
+                text = "SCRAP HUNTER DIAGNOSTICS\\n\\nแอปเคยปิดตัวเพราะข้อผิดพลาดนี้:\\n\\n" + report
+                textSize = 12f
+                setTextColor(0xffeeeeee.toInt())
+                setPadding(20, 24, 20, 24)
+            }
+            setContentView(android.widget.ScrollView(this).apply { addView(reportView) })
+            crashFile.delete()
+            return
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
