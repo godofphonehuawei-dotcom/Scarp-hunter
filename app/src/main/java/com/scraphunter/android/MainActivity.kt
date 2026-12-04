@@ -3,6 +3,10 @@ package com.scraphunter.android
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.os.Build
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
@@ -18,6 +22,40 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     private val captureRequest = 71
     private lateinit var status: TextView
+
+    private var receiverRegistered = false
+    private val scanReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                CaptureService.ACTION_SCAN_STATUS -> {
+                    val frames = intent.getLongExtra("frames", 0L)
+                    val brightness = intent.getIntExtra("brightness", 0)
+                    status.text = "กำลังสแกนหน้าจอ\\nรับภาพแล้ว $frames เฟรม\\nค่าความสว่างเฉลี่ย $brightness/255"
+                }
+                CaptureService.ACTION_SCAN_ERROR ->
+                    status.text = "ระบบสแกนหยุด: " + intent.getStringExtra("reason")
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter().apply {
+            addAction(CaptureService.ACTION_SCAN_STATUS)
+            addAction(CaptureService.ACTION_SCAN_ERROR)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(scanReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(scanReceiver, filter)
+        receiverRegistered = true
+    }
+
+    override fun onStop() {
+        if (receiverRegistered) {
+            unregisterReceiver(scanReceiver)
+            receiverRegistered = false
+        }
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,7 +101,7 @@ class MainActivity : Activity() {
             setOnClickListener { checkForUpdates() }
         }
         val note = TextView(this).apply {
-            text = "รุ่นต้นแบบ: ยังไม่มีระบบเดินหรือโจมตีอัตโนมัติ"
+            text = "ระบบสแกนกำลังทดสอบการรับภาพ ยังไม่สั่งเดินหรือโจมตี"
             textSize = 12f
             setTextColor(0xffaeb8c8.toInt())
             setPadding(0, 24, 0, 0)
@@ -138,8 +176,8 @@ class MainActivity : Activity() {
             try {
                 val service = Intent(this, CaptureService::class.java)
                     .putExtra("resultCode", resultCode).putExtra("captureData", data)
-                startForegroundService(service)
-                status.text = "กำลังจับภาพหน้าจอ — กด STOP เพื่อหยุด"
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+                status.text = "ได้รับอนุญาตแล้ว กำลังเริ่มสแกน..."
             } catch (e: Exception) {
                 status.text = "เริ่มจับภาพไม่ได้: " + (e.message ?: "unknown error")
             }
