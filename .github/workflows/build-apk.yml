@@ -42,7 +42,7 @@ jobs:
       - name: Read app version
         id: app_version
         run: |
-          VERSION=$(grep 'versionName' app/build.gradle | head -1 | sed 's/.*"\\([^"]*\\)".*/\\1/')
+          VERSION=$(grep 'versionName' app/build.gradle | head -1 | cut -d '"' -f2)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Publish versioned APK release
