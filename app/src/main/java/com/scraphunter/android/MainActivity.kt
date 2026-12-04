@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private val captureRequest = 71
-    private val overlayRequest = 72
+    private val overlayRequest = 72\n    private val farmStatusReceiver = object : BroadcastReceiver() {\n        override fun onReceive(context: Context?, intent: Intent?) {\n            status.text = intent?.getStringExtra("status") ?: "สถานะควบคุมไม่ทราบ"\n        }\n    }\n    private var farmReceiverRegistered = false
     private lateinit var status: TextView
     private var receiverRegistered = false
 
@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         super.onStart()
         val filter = IntentFilter().apply {
             addAction(CaptureService.ACTION_SCAN_STATUS)
-            addAction(CaptureService.ACTION_SCAN_ERROR)
+            addAction(CaptureService.ACTION_SCAN_ERROR)\n            addAction(GameControlAccessibilityService.ACTION_FARM_STATUS)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(scanReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else {
@@ -114,10 +114,10 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val stop = Button(this).apply {
+        val enableControl = Button(this).apply {\n            text = "ENABLE GAME CONTROL"\n            setOnClickListener { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }\n        }\n        val startFarm = Button(this).apply {\n            text = "START AUTO FARM"\n            setOnClickListener { sendBroadcast(Intent(GameControlAccessibilityService.ACTION_FARM_START).setPackage(packageName)) }\n        }\n        val stop = Button(this).apply {
             text = "STOP"
             setOnClickListener {
-                stopService(Intent(this@MainActivity, CaptureService::class.java))
+                sendBroadcast(Intent(GameControlAccessibilityService.ACTION_FARM_STOP).setPackage(packageName))\n                stopService(Intent(this@MainActivity, CaptureService::class.java))
                 stopService(Intent(this@MainActivity, HudOverlayService::class.java))
                 status.text = "หยุดการสแกนและ HUD แล้ว"
             }
