@@ -8,13 +8,13 @@ import android.content.Context
 import android.content.IntentFilter
 import android.os.Build
 import android.media.projection.MediaProjectionManager
-import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -22,7 +22,6 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     private val captureRequest = 71
     private lateinit var status: TextView
-
     private var receiverRegistered = false
     private val scanReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -31,10 +30,9 @@ class MainActivity : Activity() {
                     val frames = intent.getLongExtra("frames", 0L)
                     val brightness = intent.getIntExtra("brightness", 0)
                     val candidates = intent.getIntExtra("candidates", 0)
-                    status.text = "กำลังสแกนและวิเคราะห์ภาพ\\nรับภาพแล้ว $frames เฟรม\\nจุดภาพต้องตรวจสอบ: $candidates\\nความสว่างเฉลี่ย $brightness/255"
+                    status.text = "กำลังสแกนและวิเคราะห์ภาพ\nรับภาพแล้ว $frames เฟรม\nจุดภาพต้องตรวจสอบ: $candidates\nความสว่างเฉลี่ย $brightness/255"
                 }
-                CaptureService.ACTION_SCAN_ERROR ->
-                    status.text = "ระบบสแกนหยุด: " + intent.getStringExtra("reason")
+                CaptureService.ACTION_SCAN_ERROR -> status.text = "ระบบสแกนหยุด: " + intent.getStringExtra("reason")
             }
         }
     }
@@ -102,7 +100,7 @@ class MainActivity : Activity() {
             setOnClickListener { checkForUpdates() }
         }
         val note = TextView(this).apply {
-            text = "ตัวตรวจจับรุ่นทดลองใช้สีและพื้นที่ภาพเพื่อหาจุดต้องตรวจสอบ ไม่ใช่ AI ยืนยันว่าเป็นศัตรู และยังไม่สั่งเดินหรือโจมตี"
+            text = "อัปเดตข้อมูลตรวจจับได้ภายในแอป ส่วนการเปลี่ยนโค้ด Android ต้องติดตั้ง APK รุ่นใหม่"
             textSize = 12f
             setTextColor(0xffaeb8c8.toInt())
             setPadding(0, 24, 0, 0)
@@ -118,79 +116,61 @@ class MainActivity : Activity() {
     }
 
     private fun checkForUpdates() {
-        status.text = "กำลังตรวจสอบอัปเดต..."
+        status.text = "กำลังตรวจสอบชุดข้อมูลอัปเดต..."
         thread {
             var connection: HttpURLConnection? = null
             try {
-                connection = URL("https://api.github.com/repos/godofphonehuawei-dotcom/Scarp-hunter/releases/latest").openConnection() as HttpURLConnection
-                connection.connectTimeout = 8000
-                connection.readTimeout = 8000
-                connection.setRequestProperty("Accept", "application/vnd.github+json")
-                connection.setRequestProperty("User-Agent", "SCRAP-HUNTER-Android")
-                val response = connection.inputStream.bufferedReader().use { it.readText() }
-                val release = JSONObject(response)
-                val latest = release.optString("tag_name").removePrefix("v")
-                val newer = compareVersions(latest, BuildConfig.VERSION_NAME) > 0
+                val manifestUrl = "https://raw.githubusercontent.com/godofphonehuawei-dotcom/Scarp-hunter/main/updates/manifest.json"
+                connection = URL(manifestUrl).openConnection() as HttpURLConnection
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.setRequestProperty("Cache-Control", "no-cache")
+                val manifest = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                connection.disconnect()
+                connection = null
+                val remoteVersion = manifest.optInt("dataVersion", 0)
+                val localVersion = getSharedPreferences("updates", MODE_PRIVATE).getInt("dataVersion", 0)
+                if (remoteVersion <= localVersion) {
+                    runOnUiThread { status.text = "Version " + BuildConfig.VERSION_NAME + "\nชุดข้อมูลล่าสุดแล้ว (ข้อมูล $localVersion)" }
+                    return@thread
+                }
+                val path = manifest.getString("configPath")
+                require(path == "updates/detector-config.json") { "เส้นทางชุดข้อมูลไม่ถูกต้อง" }
+                val assetUrl = "https://raw.githubusercontent.com/godofphonehuawei-dotcom/Scarp-hunter/main/" + path
+                connection = URL(assetUrl).openConnection() as HttpURLConnection
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.setRequestProperty("Cache-Control", "no-cache")
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                connection.disconnect()
+                connection = null
+                val config = JSONObject(body)
+                require(config.optInt("configVersion", -1) == remoteVersion) { "เวอร์ชันชุดข้อมูลไม่ตรงกับ manifest" }
+                require(config.optInt("gridWidth") in 16..160 && config.optInt("gridHeight") in 16..90) { "ขนาดกริดไม่ถูกต้อง" }
+                require(config.optInt("saturationMin") in 0..100) { "ค่า saturation ไม่ถูกต้อง" }
+                require(config.optInt("brightnessMin") in 0..255 && config.optInt("brightnessMax") in 0..255) { "ค่าความสว่างไม่ถูกต้อง" }
+                val target = File(filesDir, "detector-config.json")
+                val temp = File(filesDir, "detector-config.tmp")
+                temp.writeText(body)
+                if (!temp.renameTo(target)) {
+                    temp.copyTo(target, overwrite = true)
+                    temp.delete()
+                }
+                getSharedPreferences("updates", MODE_PRIVATE).edit().putInt("dataVersion", remoteVersion).apply()
                 runOnUiThread {
-                    status.text = "Version " + BuildConfig.VERSION_NAME
-                    if (newer) {
-                        val assets = release.optJSONArray("assets")
-                        val apkUrl = if (assets == null) "" else {
-                            var found = ""
-                            for (i in 0 until assets.length()) {
-                                val asset = assets.optJSONObject(i)
-                                if (asset?.optString("name") == "app-debug.apk") {
-                                    found = asset.optString("browser_download_url")
-                                    break
-                                }
-                            }
-                            found
-                        }
-                        if (apkUrl.isBlank()) {
-                            AlertDialog.Builder(this).setTitle("พบเวอร์ชันใหม่ $latest")
-                                .setMessage("แต่ยังไม่พบไฟล์ APK สำหรับติดตั้ง ลองใหม่ภายหลัง")
-                                .setPositiveButton("เปิดหน้า Release") { _, _ ->
-                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.optString("html_url"))))
-                                }.setNegativeButton("ปิด", null).show()
-                        } else {
-                            AlertDialog.Builder(this)
-                                .setTitle("มีอัปเดต SCRAP HUNTER!")
-                                .setMessage("เวอร์ชันใหม่: $latest\n\nกดดาวน์โหลด APK แล้วเปิดไฟล์ที่ดาวน์โหลดเพื่อติดตั้ง")
-                                .setPositiveButton("ดาวน์โหลดอัปเดต") { _, _ ->
-                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
-                                }
-                                .setNeutralButton("รายละเอียด") { _, _ ->
-                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.optString("html_url"))))
-                                }
-                                .setNegativeButton("ไว้ก่อน", null)
-                                .show()
-                        }
-                    } else {
-                        AlertDialog.Builder(this).setMessage("ใช้เวอร์ชันล่าสุดแล้ว")
-                            .setPositiveButton("ตกลง", null).show()
-                    }
+                    status.text = "อัปเดตชุดข้อมูลแล้ว ✓\nข้อมูลรุ่น $remoteVersion\nดาวน์โหลดเฉพาะไฟล์ที่เปลี่ยน ไม่ต้องออกจากแอป"
+                    AlertDialog.Builder(this).setTitle("อัปเดตสำเร็จ")
+                        .setMessage("อัปเดตชุดข้อมูลตรวจจับเป็นรุ่น $remoteVersion แล้ว\nไม่ต้องเปิด Chrome หรือดาวน์โหลด APK")
+                        .setPositiveButton("ตกลง", null).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    status.text = "Version " + BuildConfig.VERSION_NAME
-                    AlertDialog.Builder(this).setMessage("ตรวจสอบอัปเดตไม่ได้: " + (e.message ?: "network error"))
+                    status.text = "อัปเดตไม่สำเร็จ: " + (e.message ?: "network error")
+                    AlertDialog.Builder(this).setMessage("อัปเดตชุดข้อมูลไม่ได้: " + (e.message ?: "network error"))
                         .setPositiveButton("ตกลง", null).show()
                 }
-            } finally {
-                connection?.disconnect()
-            }
+            } finally { connection?.disconnect() }
         }
-    }
-
-    private fun compareVersions(a: String, b: String): Int {
-        val left = a.split(".").map { it.toIntOrNull() ?: 0 }
-        val right = b.split(".").map { it.toIntOrNull() ?: 0 }
-        for (i in 0 until maxOf(left.size, right.size)) {
-            val x = left.getOrElse(i) { 0 }
-            val y = right.getOrElse(i) { 0 }
-            if (x != y) return x.compareTo(y)
-        }
-        return 0
     }
 
     @Deprecated("Deprecated by Android")
