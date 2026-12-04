@@ -1,0 +1,10 @@
+{
+  "configVersion": 1,
+  "saturationMin": 48,
+  "brightnessMin": 35,
+  "brightnessMax": 235,
+  "regionMinArea": 6,
+  "regionMaxArea": 700,
+  "gridWidth": 80,
+  "gridHeight": 45
+}
