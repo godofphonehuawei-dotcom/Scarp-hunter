@@ -2,13 +2,15 @@ package com.scraphunter.android
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import android.media.projection.MediaProjectionManager
-import android.os.Bundle\nimport android.provider.Settings\nimport android.net.Uri
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -20,9 +22,11 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
-    private val captureRequest = 71\n    private val overlayRequest = 72
+    private val captureRequest = 71
+    private val overlayRequest = 72
     private lateinit var status: TextView
     private var receiverRegistered = false
+
     private val scanReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -30,9 +34,13 @@ class MainActivity : Activity() {
                     val frames = intent.getLongExtra("frames", 0L)
                     val brightness = intent.getIntExtra("brightness", 0)
                     val candidates = intent.getIntExtra("candidates", 0)
-                    status.text = "กำลังสแกนและวิเคราะห์ภาพ\nรับภาพแล้ว $frames เฟรม\nจุดภาพต้องตรวจสอบ: $candidates\nความสว่างเฉลี่ย $brightness/255"
+                    val x = intent.getIntExtra("targetX", -1)
+                    val y = intent.getIntExtra("targetY", -1)
+                    val target = if (x >= 0 && y >= 0) "เป้าหมายต้องสงสัย: ($x%, $y%)" else "ยังไม่พบเป้าหมาย"
+                    status.text = "กำลังสแกนและวิเคราะห์ภาพ\nรับภาพแล้ว $frames เฟรม\nจุดต้องสงสัย: $candidates\n$target\nความสว่างเฉลี่ย $brightness/255"
                 }
-                CaptureService.ACTION_SCAN_ERROR -> status.text = "ระบบสแกนหยุด: " + intent.getStringExtra("reason")
+                CaptureService.ACTION_SCAN_ERROR -> status.text =
+                    "ระบบสแกนหยุด: " + (intent.getStringExtra("reason") ?: "unknown")
             }
         }
     }
@@ -44,7 +52,10 @@ class MainActivity : Activity() {
             addAction(CaptureService.ACTION_SCAN_ERROR)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(scanReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(scanReceiver, filter)
+        else {
+            @Suppress("DEPRECATION")
+            registerReceiver(scanReceiver, filter)
+        }
         receiverRegistered = true
     }
 
@@ -88,11 +99,27 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val hudButton = Button(this).apply {\n            text = "ENABLE FLOATING HUD"\n            setOnClickListener {\n                if (Settings.canDrawOverlays(this@MainActivity)) {\n                    startService(Intent(this@MainActivity, HudOverlayService::class.java))\n                    status.text = "เปิด HUD ลอยแล้ว"\n                } else {\n                    status.text = "อนุญาตให้แสดงทับแอปอื่นเพื่อใช้ HUD"\n                    startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), overlayRequest)\n                }\n            }\n        }\n        val stop = Button(this).apply {
+        val hudButton = Button(this).apply {
+            text = "ENABLE FLOATING HUD"
+            setOnClickListener {
+                if (Settings.canDrawOverlays(this@MainActivity)) {
+                    startService(Intent(this@MainActivity, HudOverlayService::class.java))
+                    status.text = "เปิด HUD ลอยแล้ว"
+                } else {
+                    status.text = "อนุญาตให้แสดงทับแอปอื่นเพื่อใช้ HUD"
+                    startActivityForResult(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
+                        overlayRequest
+                    )
+                }
+            }
+        }
+        val stop = Button(this).apply {
             text = "STOP"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, CaptureService::class.java))
-                status.text = "หยุดการจับภาพแล้ว"
+                stopService(Intent(this@MainActivity, HudOverlayService::class.java))
+                status.text = "หยุดการสแกนและ HUD แล้ว"
             }
         }
         val check = Button(this).apply {
@@ -100,7 +127,7 @@ class MainActivity : Activity() {
             setOnClickListener { checkForUpdates() }
         }
         val note = TextView(this).apply {
-            text = "อัปเดตข้อมูลตรวจจับได้ภายในแอป ส่วนการเปลี่ยนโค้ด Android ต้องติดตั้ง APK รุ่นใหม่"
+            text = "อัปเดตชุดข้อมูลได้ในแอป ส่วนโค้ด Android ต้องติดตั้ง APK รุ่นใหม่"
             textSize = 12f
             setTextColor(0xffaeb8c8.toInt())
             setPadding(0, 24, 0, 0)
@@ -126,19 +153,18 @@ class MainActivity : Activity() {
                 connection.connectTimeout = 10000
                 connection.readTimeout = 10000
                 connection.setRequestProperty("Cache-Control", "no-cache")
-                val manifest = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                val manifestJson = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                 connection.disconnect()
                 connection = null
-                val remoteVersion = manifest.optInt("dataVersion", 0)
+                val remoteVersion = manifestJson.optInt("dataVersion", 0)
                 val localVersion = getSharedPreferences("updates", MODE_PRIVATE).getInt("dataVersion", 0)
                 if (remoteVersion <= localVersion) {
-                    runOnUiThread { status.text = "Version " + BuildConfig.VERSION_NAME + "\nชุดข้อมูลล่าสุดแล้ว (ข้อมูล $localVersion)" }
+                    runOnUiThread { status.text = "Version " + BuildConfig.VERSION_NAME + "\nชุดข้อมูลล่าสุดแล้ว (รุ่น $localVersion)" }
                     return@thread
                 }
-                val path = manifest.getString("configPath")
+                val path = manifestJson.getString("configPath")
                 require(path == "updates/detector-config.json") { "เส้นทางชุดข้อมูลไม่ถูกต้อง" }
-                val assetUrl = "https://raw.githubusercontent.com/godofphonehuawei-dotcom/Scarp-hunter/main/" + path
-                connection = URL(assetUrl).openConnection() as HttpURLConnection
+                connection = URL("https://raw.githubusercontent.com/godofphonehuawei-dotcom/Scarp-hunter/main/$path").openConnection() as HttpURLConnection
                 connection.connectTimeout = 10000
                 connection.readTimeout = 10000
                 connection.setRequestProperty("Cache-Control", "no-cache")
@@ -159,9 +185,9 @@ class MainActivity : Activity() {
                 }
                 getSharedPreferences("updates", MODE_PRIVATE).edit().putInt("dataVersion", remoteVersion).apply()
                 runOnUiThread {
-                    status.text = "อัปเดตชุดข้อมูลแล้ว ✓\nข้อมูลรุ่น $remoteVersion\nดาวน์โหลดเฉพาะไฟล์ที่เปลี่ยน ไม่ต้องออกจากแอป"
+                    status.text = "อัปเดตชุดข้อมูลแล้ว รุ่น $remoteVersion"
                     AlertDialog.Builder(this).setTitle("อัปเดตสำเร็จ")
-                        .setMessage("อัปเดตชุดข้อมูลตรวจจับเป็นรุ่น $remoteVersion แล้ว\nไม่ต้องเปิด Chrome หรือดาวน์โหลด APK")
+                        .setMessage("ดาวน์โหลดเฉพาะไฟล์ตั้งค่าที่เปลี่ยนแล้ว ไม่ต้องเปิด Chrome หรือโหลด APK")
                         .setPositiveButton("ตกลง", null).show()
                 }
             } catch (e: Exception) {
@@ -170,17 +196,27 @@ class MainActivity : Activity() {
                     AlertDialog.Builder(this).setMessage("อัปเดตชุดข้อมูลไม่ได้: " + (e.message ?: "network error"))
                         .setPositiveButton("ตกลง", null).show()
                 }
-            } finally { connection?.disconnect() }
+            } finally {
+                connection?.disconnect()
+            }
         }
     }
 
     @Deprecated("Deprecated by Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == overlayRequest) {\n            if (Settings.canDrawOverlays(this)) {\n                startService(Intent(this, HudOverlayService::class.java))\n                status.text = "เปิด HUD ลอยแล้ว"\n            }\n            return\n        }\n        if (requestCode == captureRequest && resultCode == RESULT_OK && data != null) {
+        if (requestCode == overlayRequest) {
+            if (Settings.canDrawOverlays(this)) {
+                startService(Intent(this, HudOverlayService::class.java))
+                status.text = "เปิด HUD ลอยแล้ว"
+            }
+            return
+        }
+        if (requestCode == captureRequest && resultCode == RESULT_OK && data != null) {
             try {
                 val service = Intent(this, CaptureService::class.java)
-                    .putExtra("resultCode", resultCode).putExtra("captureData", data)
+                    .putExtra("resultCode", resultCode)
+                    .putExtra("captureData", data)
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
                 status.text = "ได้รับอนุญาตแล้ว กำลังเริ่มสแกน..."
             } catch (e: Exception) {
