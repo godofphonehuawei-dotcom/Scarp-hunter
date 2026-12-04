@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private val captureRequest = 71
-    private val overlayRequest = 72\n    private var farmReceiverRegistered = false
+    private val overlayRequest = 72
     private lateinit var status: TextView
     private var receiverRegistered = false
 
@@ -118,10 +118,12 @@ class MainActivity : Activity() {
         val enableControl = Button(this).apply {
             text = "ENABLE GAME CONTROL"
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        }\n        val startFarm = Button(this).apply {
+        }
+        val startFarm = Button(this).apply {
             text = "START AUTO FARM"
             setOnClickListener { sendBroadcast(Intent(GameControlAccessibilityService.ACTION_FARM_START).setPackage(packageName)) }
-        }\n        val stop = Button(this).apply {
+        }
+        val stop = Button(this).apply {
             text = "STOP"
             setOnClickListener {
                 sendBroadcast(Intent(GameControlAccessibilityService.ACTION_FARM_STOP).setPackage(packageName))
