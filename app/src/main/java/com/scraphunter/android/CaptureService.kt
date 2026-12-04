@@ -19,7 +19,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.WindowManager
-import java.util.ArrayDeque
+import java.io.File\nimport org.json.JSONObject\nimport java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicLong
 
 class CaptureService : Service() {
@@ -87,7 +87,7 @@ class CaptureService : Service() {
                         mask[gy * 80 + gx] = saturation >= 48 && lum in 35..235
                     }
                     val brightness = if (samples > 0) (total / samples).toInt() else 0
-                    val candidates = countRegions(mask)
+                    val candidates = countRegions(mask, gridW, gridH, cfg.optInt("regionMinArea", 6), cfg.optInt("regionMaxArea", 700))
                     val frames = frameCount.incrementAndGet()
                     if (frames - lastBroadcast >= 10) {
                         lastBroadcast = frames
@@ -111,7 +111,7 @@ class CaptureService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun countRegions(mask: BooleanArray): Int {
+    private fun loadDetectorConfig(): JSONObject {\n        return try {\n            val file = File(filesDir, "detector-config.json")\n            if (file.exists()) JSONObject(file.readText()) else JSONObject()\n        } catch (_: Exception) { JSONObject() }\n    }\n\n    private fun countRegions(mask: BooleanArray, width: Int, height: Int, minArea: Int, maxArea: Int): Int {
         val seen = BooleanArray(mask.size)
         val queue = ArrayDeque<Int>()
         var count = 0
@@ -129,7 +129,7 @@ class CaptureService : Service() {
                     if (y > 0) i - 80 else -1, if (y < 44) i + 80 else -1)
                 for (j in n) if (j >= 0 && mask[j] && !seen[j]) { seen[j] = true; queue.add(j) }
             }
-            if (area in 6..700) count++
+            if (area in minArea..maxArea) count++
         }
         return count
     }
