@@ -133,14 +133,37 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     status.text = "Version " + BuildConfig.VERSION_NAME
                     if (newer) {
-                        AlertDialog.Builder(this)
-                            .setTitle("มีอัปเดต SCRAP HUNTER!")
-                            .setMessage("เวอร์ชันใหม่: $latest\n\n" + release.optString("body", "ปรับปรุงความเสถียร"))
-                            .setPositiveButton("ดูอัปเดต") { _, _ ->
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.optString("html_url"))))
+                        val assets = release.optJSONArray("assets")
+                        val apkUrl = if (assets == null) "" else {
+                            var found = ""
+                            for (i in 0 until assets.length()) {
+                                val asset = assets.optJSONObject(i)
+                                if (asset?.optString("name") == "app-debug.apk") {
+                                    found = asset.optString("browser_download_url")
+                                    break
+                                }
                             }
-                            .setNegativeButton("ไว้ก่อน", null)
-                            .show()
+                            found
+                        }
+                        if (apkUrl.isBlank()) {
+                            AlertDialog.Builder(this).setTitle("พบเวอร์ชันใหม่ $latest")
+                                .setMessage("แต่ยังไม่พบไฟล์ APK สำหรับติดตั้ง ลองใหม่ภายหลัง")
+                                .setPositiveButton("เปิดหน้า Release") { _, _ ->
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.optString("html_url"))))
+                                }.setNegativeButton("ปิด", null).show()
+                        } else {
+                            AlertDialog.Builder(this)
+                                .setTitle("มีอัปเดต SCRAP HUNTER!")
+                                .setMessage("เวอร์ชันใหม่: $latest\n\nกดดาวน์โหลด APK แล้วเปิดไฟล์ที่ดาวน์โหลดเพื่อติดตั้ง")
+                                .setPositiveButton("ดาวน์โหลดอัปเดต") { _, _ ->
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                                }
+                                .setNeutralButton("รายละเอียด") { _, _ ->
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.optString("html_url"))))
+                                }
+                                .setNegativeButton("ไว้ก่อน", null)
+                                .show()
+                        }
                     } else {
                         AlertDialog.Builder(this).setMessage("ใช้เวอร์ชันล่าสุดแล้ว")
                             .setPositiveButton("ตกลง", null).show()
