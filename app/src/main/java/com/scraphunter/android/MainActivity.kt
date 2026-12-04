@@ -30,7 +30,8 @@ class MainActivity : Activity() {
                 CaptureService.ACTION_SCAN_STATUS -> {
                     val frames = intent.getLongExtra("frames", 0L)
                     val brightness = intent.getIntExtra("brightness", 0)
-                    status.text = "กำลังสแกนหน้าจอ\\nรับภาพแล้ว $frames เฟรม\\nค่าความสว่างเฉลี่ย $brightness/255"
+                    val candidates = intent.getIntExtra("candidates", 0)
+                    status.text = "กำลังสแกนและวิเคราะห์ภาพ\\nรับภาพแล้ว $frames เฟรม\\nจุดภาพต้องตรวจสอบ: $candidates\\nความสว่างเฉลี่ย $brightness/255"
                 }
                 CaptureService.ACTION_SCAN_ERROR ->
                     status.text = "ระบบสแกนหยุด: " + intent.getStringExtra("reason")
@@ -101,7 +102,7 @@ class MainActivity : Activity() {
             setOnClickListener { checkForUpdates() }
         }
         val note = TextView(this).apply {
-            text = "ระบบสแกนกำลังทดสอบการรับภาพ ยังไม่สั่งเดินหรือโจมตี"
+            text = "ตัวตรวจจับรุ่นทดลองใช้สีและพื้นที่ภาพเพื่อหาจุดต้องตรวจสอบ ไม่ใช่ AI ยืนยันว่าเป็นศัตรู และยังไม่สั่งเดินหรือโจมตี"
             textSize = 12f
             setTextColor(0xffaeb8c8.toInt())
             setPadding(0, 24, 0, 0)
